@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小說家專用 AI 初稿雙欄孵化器 (精煉去油版)</title>
+    <style>
+        :root {
+            --bg-color: #f4f1ea;
+            --card-bg: #ffffff;
+            --text-color: #333333;
+            --font-size: 17px;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: "PingFang TC", "Microsoft JhengHei", serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* 工具列 */
+        .toolbar {
+            background-color: rgba(0, 0, 0, 0.06);
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+            gap: 15px;
+        }
+
+        .tool-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        button, select, input[type="color"] {
+            padding: 6px 12px;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+            border-radius: 4px;
+            background: white;
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        button:hover {
+            background: #eee;
+        }
+
+        .btn-generate {
+            background-color: #d35400 !important;
+            color: white !important;
+            font-weight: bold;
+            font-size: 14px;
+            padding: 8px 16px;
+        }
+        .btn-generate:hover {
+            background-color: #b9770e !important;
+        }
+
+        /* 雙欄主容器 */
+        .main-container {
+            flex: 1;
+            display: flex;
+            height: calc(100vh - 85px);
+            background-color: rgba(0,0,0,0.02);
+        }
+
+        /* 左欄：大綱與設定 */
+        .panel-left {
+            width: 35%;
+            border-right: 2px solid rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            background-color: rgba(255, 255, 255, 0.5);
+        }
+
+        /* 右欄：初稿編輯器 */
+        .panel-right {
+            width: 65%;
+            display: flex;
+            flex-direction: column;
+            background-color: var(--card-bg);
+        }
+
+        .panel-header {
+            background-color: rgba(0, 0, 0, 0.03);
+            padding: 8px 15px;
+            font-weight: bold;
+            font-size: 14px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .panel-content {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+
+        /* 文字輸入區樣式 */
+        .textarea-input {
+            width: 100%;
+            height: 100%;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-size: 16px;
+            line-height: 1.8;
+            letter-spacing: 1px;
+            resize: none;
+            font-family: inherit;
+            color: var(--text-color);
+        }
+
+        /* 編輯器 placeholder */
+        [contenteditable]:empty:before {
+            content: attr(placeholder);
+            color: #aaa;
+            font-style: italic;
+        }
+
+        #editor-right {
+            width: 100%;
+            min-height: 100%;
+            outline: none;
+            font-size: var(--font-size);
+            line-height: 1.8;
+            letter-spacing: 1px;
+            color: var(--text-color);
+        }
+
+        /* 狀態列 */
+        .statusbar {
+            background-color: rgba(0, 0, 0, 0.05);
+            padding: 5px 20px;
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+            border-top: 1px solid rgba(0, 0, 0, 0.1);
+            height: 25px;
+            align-items: center;
+        }
+
+        .save-status {
+            color: green;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="toolbar">
+        <div class="tool-group">
+            <label>背景：<input type="color" id="bgColorPicker" value="#f4f1ea"></label>
+            <label>字級：
+                <select id="fontSizeSelect">
+                    <option value="16px">16px</option>
+                    <option value="18px" selected>18px</option>
+                    <option value="20px">20px</option>
+                    <option value="22px">22px</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="tool-group">
+            <button onclick="generateDraft()" class="btn-generate" title="將左側大綱與設定打包送給 AI 孵化初稿">🔥 讓 Gemini 孵化精煉初稿</button>
+        </div>
+
+        <div class="tool-group">
+            <button onclick="triggerUndo()">↩️ 復原</button>
+            <button onclick="resetApiKey()" style="font-size: 11px; color: #777;">重設金鑰</button>
+        </div>
+    </div>
+
+    <div class="main-container">
+        
+        <div class="panel-left">
+            <div class="panel-header">
+                <span>📋 左欄：本章大綱與世界觀設定（AI 寫作參考背景）</span>
+            </div>
+            <div class="panel-content">
+                <textarea id="outline-left" class="textarea-input" placeholder="【在此輸入防抄襲設定與本章大綱】&#10;&#10;💡 建議防抄襲貼法：&#10;1. 核心名詞用代號（例如：A國、X能量、M毒藥）&#10;2. 本章劇情大綱（例如：主角潛入A國高塔，與守衛發生衝突...）&#10;3. 希望的文風、字數限制（例如：去油、節奏快、寫1000字）&#10;&#10;※ 點擊上方按鈕後，AI 就會讀取這裡的所有內容來幫你寫右邊的初稿！"></textarea>
+            </div>
+        </div>
+
+        <div class="panel-right">
+            <div class="panel-header">
+                <span>✍️ 右欄：Gemini 初稿孵化與手工修改區（自動儲存）</span>
+                <span style="font-size: 11px; font-weight: normal; color: #666;">（提示：AI 生成後，你可以直接在這裡點擊打字修改）</span>
+            </div>
+            <div class="panel-content" style="background: transparent;">
+                <div id="editor-right" contenteditable="true" placeholder="AI 生成的初稿會顯示在這裡...您也可以隨時在這裡動手修改、調整。"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="statusbar">
+        <div>
+            左欄大綱: <span id="leftChars">0</span> 字 | 
+            右欄初稿: <span id="rightWords">0</span> 字
+        </div>
+        <div style="color: #666;">🔒 本地獨立安全網頁 | 採用乾淨俐落文風</div>
+        <div id="saveStatus" class="save-status">已自動儲存</div>
+    </div>
+
+    <script>
+        const outlineLeft = document.getElementById('outline-left');
+        const editorRight = document.getElementById('editor-right');
+        const leftCharsTxt = document.getElementById('leftChars');
+        const rightWordsTxt = document.getElementById('rightWords');
+        const saveStatusTxt = document.getElementById('saveStatus');
+
+        function triggerUndo() { document.execCommand('undo', false, null); autoSave(); }
+
+        window.onload = function() {
+            if (localStorage.getItem('incubator_outline')) outlineLeft.value = localStorage.getItem('incubator_outline');
+            if (localStorage.getItem('incubator_draft')) editorRight.innerHTML = localStorage.getItem('incubator_draft');
+            
+            if(localStorage.getItem('inc_bg')) changeBg(localStorage.getItem('inc_bg'));
+            if(localStorage.getItem('inc_size')) changeSize(localStorage.getItem('inc_size'));
+            updateCounts();
+        };
+
+        function autoSave() {
+            localStorage.setItem('incubator_outline', outlineLeft.value);
+            localStorage.setItem('incubator_draft', editorRight.innerHTML);
+            saveStatusTxt.innerText = "已自動存檔 " + new Date().toLocaleTimeString();
+            saveStatusTxt.style.color = "green";
+            updateCounts();
+        }
+        
+        outlineLeft.addEventListener('input', autoSave);
+        editorRight.addEventListener('input', autoSave);
+
+        function updateCounts() {
+            leftCharsTxt.innerText = outlineLeft.value.replace(/\s/g, '').length;
+            rightWordsTxt.innerText = editorRight.innerHTML.replace(/<[^>]*>/g, '').replace(/\s/g, '').length;
+        }
+
+        const bgColorPicker = document.getElementById('bgColorPicker');
+        const fontSizeSelect = document.getElementById('fontSizeSelect');
+
+        bgColorPicker.addEventListener('input', (e) => changeBg(e.target.value));
+        fontSizeSelect.addEventListener('change', (e) => changeSize(e.target.value));
+
+        function changeBg(color) { document.body.style.setProperty('--bg-color', color); bgColorPicker.value = color; localStorage.setItem('inc_bg', color); }
+        function changeSize(size) { document.body.style.setProperty('--font-size', size); fontSizeSelect.value = size; localStorage.setItem('inc_size', size); }
+
+        function getApiKey() {
+            let apiKey = localStorage.getItem('gemini_api_key');
+            if (!apiKey) {
+                apiKey = prompt("請貼上您的 Google Gemini API 金鑰 (以 AIzaSy 開頭)：");
+                if (apiKey) localStorage.setItem('gemini_api_key', apiKey.trim());
+            }
+            return apiKey ? apiKey.trim() : null;
+        }
+
+        // --- 🚀 核心功能：讀取左邊，以指定乾淨文風孵化右邊初稿 ---
+        async function generateDraft() {
+            const apiKey = getApiKey();
+            if (!apiKey) return;
+
+            const contextInput = outlineLeft.value.trim();
+            if (!contextInput) {
+                alert("【⚠️ 請先在左欄輸入大綱或設定】\n左邊空空的，AI 不知道該怎麼幫你寫初稿喔！");
+                return;
+            }
+
+            saveStatusTxt.innerText = "🚀 Gemini 正在用【乾淨去油文風】孵化初稿中...";
+            saveStatusTxt.style.color = "orange";
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+            // 完美的文風調教 Prompt
+            const systemPrompt = "你是一位文筆極其乾淨俐落、注重情節推進速度與動作細節的頂級網絡小說家。\n" +
+                                 "請根據用戶提供的【大綱與設定背景】擴寫為豐富、生動且具備高可讀性的小說正文，並嚴格遵循以下最高指導原則：\n\n" +
+                                 "【🚫 核心文風限制：去油、反辭藻堆砌】\n" +
+                                 "1. 嚴禁使用過多華麗的辭藻（謝絕美輪美奐、驚天動地、如泣如訴等成語堆砌）。\n" +
+                                 "2. 嚴禁使用不必要的、冗長累贅的形容詞。文字要精煉有力，徹底拒絕油膩感。\n" +
+                                 "3. 嚴禁使用生硬、不合理、刻意的譬喻句（嚴格限制：『彷彿...』、『如同...一樣』、『像一隻...』等大量比喻），這會嚴重拉低閱讀節奏。\n\n" +
+                                 "【📌 創作與智慧排版原則】\n" +
+                                 "1. 用白描手法，通過實打實的「神態動作」、「心理活動」與「直接對話（台詞）」來填充細節，讓劇情具備真實的畫面感。\n" +
+                                 "2. 對話獨立成段（鐵律）：只要情節中涉及角色對話，不同角色的對話框「」必須嚴格各自換行、獨立成段。\n" +
+                                 "3. 句點節奏通靈（敘述句切段）：長敘述句遇到畫面轉移、動作連續後的停頓點或心理轉折，請在句點（或！、？）後換行。每 2~4 個句點左右，若語意有小停頓即應切分新段落，保留網路文學流暢的留白感，避免長篇大論擠在一起。\n" +
+                                 "4. 格式：直接輸出擴寫後的小說正文。絕對不要附帶任何客套廢話或 Markdown 語法標籤。\n\n" +
+                                 "【要擴寫的大綱與背景設定】：\n\n" + contextInput;
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: systemPrompt }] }] })
+                });
+                
+                const data = await response.json();
+                if (data.error) throw new Error(data.error.message);
+
+                let aiDraftText = data.candidates[0].content.parts[0].text;
+                aiDraftText = aiDraftText.replace(/^```text\n/, '').replace(/^```\n/, '').replace(/\n```$/, '');
+
+                editorRight.innerText = aiDraftText.trim();
+                
+                autoSave();
+                saveStatusTxt.innerText = "✨ 乾淨俐落版初稿孵化完成！";
+            } catch (error) {
+                alert("❌ 初稿孵化失敗！\n原因：" + error.message);
+                saveStatusTxt.innerText = "❌ 孵化失敗";
+                saveStatusTxt.style.color = "red";
+            }
+        }
+
+        function resetApiKey() { localStorage.removeItem('gemini_api_key'); alert("金鑰已清除！"); }
+    </script>
+</body>
+</html>
